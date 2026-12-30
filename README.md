@@ -1,10 +1,23 @@
-![Rusty Ghost](docs/images/banner.svg)
-
-# Rusty Ghost
-
-[Download Ghost for Windows](https://github.com/rusty-win-tools/Ghost/releases/latest)
+<p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Ghost: Create and follow interactive Windows walkthroughs"></p>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Ghost</h1>
+<p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#make-a-walkthrough">Make a walkthrough</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#privacy-and-limits">Privacy</a> &middot; <a href="#build">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Ghost/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Ghost records **manual left clicks**, not a screen recording or input macro. Share a small `.ghost` guide with someone who has the same app, or turn the steps and screenshots you supply into a local demonstration video. The interactive guide's translucent pointer and status badge do not take focus or intercept clicks.
+
+## Windows downloads
+
+Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+
+| Your PC | Installer | Portable |
+| --- | --- | --- |
+| Intel or AMD (x64) | [Install x64](https://github.com/rusty-win-tools/Ghost/releases/latest/download/Ghost-windows-x64.msi) | [x64 ZIP](https://github.com/rusty-win-tools/Ghost/releases/latest/download/Ghost-windows-x64.zip) |
+| Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Ghost/releases/latest/download/Ghost-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Ghost/releases/latest/download/Ghost-windows-arm64.zip) |
+
+- **Installer:** Close the app before updating. Run the MSI, then open **Rusty Ghost** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
+- **Portable:** Extract the ZIP to a folder and run `Ghost.exe`. No setup is required.
+
+The [latest release](https://github.com/rusty-win-tools/Ghost/releases/latest) includes standalone executables and checksums.
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt` (portable files) or `MSI-SHA256SUMS.txt` (installers).
 
 ## Make a walkthrough
 
@@ -62,3 +75,16 @@ If a window or control is missing, hidden or covered, Ghost waits. Switch window
 Windows 10/11 x64 or ARM64, stable Rust with the matching MSVC target, Visual Studio C++ build tools and the Windows SDK are required. Ghost uses the vendored `pulse_ui`/eframe shell, Windows UI Automation and Win32 APIs, `rfd` for file dialogs and Serde for the data format. The video path uses `image`, `tiny-skia`, `ab_glyph` and the existing egui fonts. Media Foundation is loaded from the Windows system directory only when exporting MP4.
 
 Run `.\release.ps1` locally. For development use `cargo run`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`. Tests use simulated clicks and synthetic images, including decoding frames from an exported AVI. On Windows with H.264 encoding available, run `cargo test --locked -- --include-ignored` to also exercise the native MP4 encoder.
+
+### Build the Windows installer
+
+From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+
+```powershell
+.\release.ps1 -Architecture x64
+.\installer\build.ps1 -Architecture x64
+```
+
+Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
+in a temporary folder and checks the packaged executable against the ZIP before writing
+the MSI to `dist`.
