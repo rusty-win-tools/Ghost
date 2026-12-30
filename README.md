@@ -17,7 +17,7 @@ Sign in to GitHub with access to this repository. Check **Settings > System > Ab
 - **Portable:** Extract the ZIP to a folder and run `Ghost.exe`. No setup is required.
 
 The [latest release](https://github.com/rusty-win-tools/Ghost/releases/latest) includes standalone executables and checksums.
-To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt` (portable files) or `MSI-SHA256SUMS.txt` (installers).
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
 
 ## Make a walkthrough
 
@@ -69,6 +69,25 @@ If a window or control is missing, hidden or covered, Ghost waits. Switch window
 - A `.ghost` file is **unencrypted UTF-8 JSON**: version 1, title, and an ordered list of click targets. Targets contain app and window class names, client-relative coordinates in millionths, optional control type/ID/label/bounds and your own prompt. Unknown fields, unsupported versions, invalid target data and files over 1 MiB are rejected. There are no executable steps.
 - Ghost excludes its own windows, the desktop and taskbar classes. Recognized password targets are ignored. Short filtered labels for buttons, checkboxes, radio buttons and menu items are optional and off by default; field values are never requested. Applications control their accessibility metadata. Even a control ID, label, prompt or position could identify private content. Avoid sensitive workflows and inspect guides before sharing. Ghost stores shell appearance preferences and a session lock under local application data.
 - Use ordinary foreground applications on the same interactive Windows desktop. Title bars, non-client areas, typing, right clicks, scrolling and drag actions are not steps. Very fast, transient or elevated controls, games, secure desktops and custom surfaces may not be accessible. Allow the next marker to appear before each click. Windows with changing classes, localized labels, duplicated IDs or different layouts may need re-recording.
+
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
+
+To reuse inputs, drop them into the app first. **Attach last drop** adds up to
+64 local paths to a draft. Saving records the paths in plain text, not the files
+or unsaved changes. Review the list and use **Open inputs in this view** to send
+it through the normal drop handler. Existing format and item limits still apply.
+Removing a workset never removes source files.
+
+From Hub or a shortcut, `Ghost.exe --handoff "C:\Example\input"` routes local
+paths through the same import flow at startup. Use supported input types only.
 
 ## Build
 
