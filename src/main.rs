@@ -6,6 +6,7 @@ mod guide;
 mod overlay;
 mod session;
 mod target;
+mod video;
 
 use anyhow::{Result, anyhow};
 use guide::{Guide, MAX_STEPS, Step};
@@ -23,6 +24,7 @@ fn main() {
 #[derive(Default)]
 struct Document {
     guide: Guide,
+    video: video::Track,
     path: Option<PathBuf>,
     dirty: bool,
     selected: usize,
@@ -31,6 +33,10 @@ struct Document {
 }
 
 impl Document {
+    fn needs_confirmation(&self) -> bool {
+        self.dirty || self.video.has_edits()
+    }
+
     fn select(&mut self, index: usize) {
         self.selected = index;
         self.reveal = true;
@@ -46,9 +52,11 @@ impl Document {
         if let Some(index) = replace {
             step.note = std::mem::take(&mut self.guide.steps[index].note);
             self.guide.steps[index] = step;
+            self.video.clips[index] = video::Clip::default();
             self.changed(index);
         } else {
             self.guide.steps.push(step);
+            self.video.clips.push(video::Clip::default());
             self.changed(self.guide.steps.len() - 1);
         }
     }
@@ -58,6 +66,7 @@ impl Document {
             && to < self.guide.steps.len()
         {
             self.guide.steps.swap(self.selected, to);
+            self.video.clips.swap(self.selected, to);
             self.changed(to);
         }
     }
@@ -95,6 +104,7 @@ struct Ghost {
     shell: Shell,
     page: usize,
     doc: Document,
+    studio: video::Studio,
     confirm: Option<Action>,
     labels: bool,
     across_apps: bool,
@@ -111,6 +121,7 @@ impl Ghost {
             shell,
             page: 0,
             doc: Document::default(),
+            studio: video::Studio::default(),
             confirm: None,
             labels: false,
             across_apps: false,
@@ -158,6 +169,7 @@ impl Ghost {
             Ok(FileResult::Opened(path, guide)) => {
                 self.doc = Document {
                     path: Some(path),
+                    video: video::Track::new(guide.steps.len()),
                     guide,
                     revision: self.doc.revision + 1,
                     ..Default::default()
@@ -250,7 +262,7 @@ impl Ghost {
             if matches!(
                 action,
                 Action::Play | Action::Record { .. } | Action::Delete | Action::RemoveControl
-            ) || (self.doc.dirty
+            ) || (self.doc.needs_confirmation()
                 && matches!(action, Action::Exit | Action::New | Action::Open(_)))
             {
                 self.confirm = Some(action);
@@ -333,11 +345,16 @@ impl Ghost {
             Action::Duplicate if count < MAX_STEPS => {
                 let step = self.doc.guide.steps[i].clone();
                 self.doc.guide.steps.insert(i + 1, step);
+                self.doc
+                    .video
+                    .clips
+                    .insert(i + 1, self.doc.video.clips[i].clone());
                 self.doc.changed(i + 1);
             }
             Action::Duplicate => anyhow::bail!("The walkthrough already has {MAX_STEPS} steps."),
             Action::Delete => {
                 self.doc.guide.steps.remove(i);
+                self.doc.video.clips.remove(i);
                 self.doc
                     .changed(i.min(self.doc.guide.steps.len().saturating_sub(1)));
             }
@@ -354,19 +371,31 @@ impl Ghost {
     }
 
     fn shortcut(&mut self, ctx: &egui::Context) -> Option<Action> {
-        if let Some(path) = ui::dropped(ctx).into_iter().next() {
-            return Some(Action::Open(Some(path)));
+        let dropped = ui::dropped(ctx);
+        if let Some(path) = dropped.first()
+            && (self.page != 1
+                || (dropped.len() == 1
+                    && path
+                        .extension()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("ghost"))))
+        {
+            return Some(Action::Open(Some(path.clone())));
         }
         ctx.input_mut(|input| {
             for (key, action) in [
                 (Key::N, Action::New),
                 (Key::O, Action::Open(None)),
                 (Key::S, Action::Save),
-                (Key::R, Action::Record { replace: false }),
             ] {
                 if input.consume_key(Modifiers::CTRL, key) {
                     return Some(action);
                 }
+            }
+            if self.page == 1 {
+                return None;
+            }
+            if input.consume_key(Modifiers::CTRL, Key::R) {
+                return Some(Action::Record { replace: false });
             }
             if input.consume_key(Modifiers::NONE, Key::F5) {
                 return Some(Action::Play);
@@ -393,16 +422,19 @@ impl eframe::App for Ghost {
         self.poll_file();
         self.poll_session();
         let mut requested = None;
-        let busy = self.file_job.is_some() || self.active.is_some();
+        let busy = self.file_job.is_some() || self.active.is_some() || self.studio.busy();
         if busy {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
         if ctx.input(|i| i.viewport().close_requested())
             && !self.closing
-            && (busy || self.doc.dirty)
+            && (busy || self.doc.needs_confirmation())
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            if self.file_job.is_some() {
+            if self.studio.busy() {
+                self.shell
+                    .notice("Finish or cancel the video operation before closing.");
+            } else if self.file_job.is_some() {
                 self.shell
                     .notice("Finish the file operation before closing.");
             } else {
@@ -426,18 +458,35 @@ impl eframe::App for Ghost {
         self.shell.nav(
             ctx,
             &mut self.page,
-            &[("\u{e8fd}", "Walkthrough"), ("\u{e897}", "How to use")],
-            "Ctrl+R   Record\nF5   Play\nCtrl+S   Save as",
+            &[
+                ("\u{e8fd}", "Walkthrough"),
+                ("\u{e714}", "Demo video"),
+                ("\u{e897}", "How to use"),
+            ],
+            "Ctrl+O   Open\nCtrl+S   Save guide\nCtrl+E   Export in video",
         );
+        if self.studio.busy() {
+            self.page = 1;
+        }
+        let video_page = self.page == 1
+            && self.active.is_none()
+            && self.file_job.is_none()
+            && self.confirm.is_none()
+            && requested.is_none();
+        if !video_page {
+            self.studio.leave();
+        }
         let t = self.shell.t;
         ui::body(t).show(ctx, |ui| {
             if let Some(live) = &mut self.active {
                 live.controls(ui, t, &self.doc.guide);
             }
-            if self.page == 1 {
+            if self.page == 2 {
                 editor::help(ui, t);
             } else if self.active.is_some() {
                 self.doc.live_steps(ui, t);
+            } else if video_page {
+                self.studio.show(ui, t, &mut self.doc, frame);
             } else {
                 if self.file_job.is_some() {
                     ui.horizontal(|ui| {

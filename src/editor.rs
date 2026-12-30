@@ -91,8 +91,8 @@ impl Ghost {
         }
         if count == 0 {
             ScrollArea::vertical().show(ui, |ui| {
-                ui::empty(ui, t, "\u{e962}", "Show the next click, not a video",
-                    "Record left clicks in an app, add short prompts, then share one portable .ghost file.");
+                ui::empty(ui, t, "\u{e962}", "Show the next click",
+                    "Record left clicks and share a portable .ghost guide. For a movie, supply screenshots in Demo video.");
                 ui.columns(2, |cols| {
                     ui::panel(&mut cols[0], t, |ui| {
                         ui.label(ui::section("1   Record a path"));
@@ -141,6 +141,11 @@ impl Ghost {
                 Action::Record { replace } => {
                     if *replace {
                         ui.label("Your next eligible click replaces this step's target, keeping its prompt. Stop before clicking to cancel.");
+                        if self.doc.video.has_edits() {
+                            ui.label(
+                                "Replacing this target also clears its video image and timing.",
+                            );
+                        }
                     } else {
                         ui.label("Switch to your app with Alt+Tab. The first eligible left click selects its process and becomes a step. Later clicks append to this draft.");
                         ui.checkbox(
@@ -175,14 +180,20 @@ impl Ghost {
                         self.doc.guide.steps[self.doc.selected].caption()
                     ));
                     ui.label("Deletes the step from this draft. The saved file stays unchanged.");
+                    if self.doc.video.has_edits() {
+                        ui.label("Its attached image and timing will leave the video draft too.");
+                    }
                 }
                 Action::RemoveControl => {
                     ui.label("Removes the control ID, label and bounds from this draft. The saved position will follow the window but not a rearranged control.");
                 }
                 _ => {
-                    ui.label(
-                        "Changes in this draft have not been saved. Cancel to save a copy first.",
-                    );
+                    if self.doc.dirty {
+                        ui.label("The walkthrough has unsaved changes. Cancel to save a .ghost copy first.");
+                    }
+                    if self.doc.video.has_edits() {
+                        ui.label("Attached screenshots and video settings live only in this draft. Continuing forgets them, even after saving the guide. Source images and exported videos are unaffected.");
+                    }
                 }
             }
             ui.add_space(4.);
@@ -442,6 +453,7 @@ pub(super) fn help(ui: &mut Ui, t: Palette) {
             ("Record only what you want to share", "Choose Record or Append, then Alt+Tab to a visible app. The first eligible left click selects the process. To switch apps, append another recording or opt into recording across apps. Avoid private content and check the red indicator. Ctrl+Shift+F10 stops anywhere."),
             ("Review targets and prompts", "Right-click a step or use Ctrl+Up / Down to reorder, Ctrl+D to duplicate and Ctrl+Delete to remove it. Re-record a target to preserve its prompt. Use point only removes control metadata. Save as a small .ghost file with Ctrl+S."),
             ("Guide someone through the real app", "Open a file with Ctrl+O or drop it here. Review before pressing F5. Switch to the matching window yourself. Click the marked control or the center of the ring. A missing target waits; bring it into view, skip with Ctrl+Shift+F11, or use the saved point for that step."),
+            ("Make a local demo video", "Open a guide, choose Demo video, then supply a PNG or JPEG of the client area before each click. Crop or redact first. Adjust movement, pause and zoom. Space or F5 previews here only. Review the entire movie, then export with Ctrl+E. MP4 uses Windows H.264; AVI works without it. Images and timings are never saved in .ghost files."),
             ("Know the limits", "Ghost never launches programs or generates input. No typing, values, screenshots, window titles or videos are recorded. App names, classes, IDs, optional labels and your prompts are plain text. Use the intended window and layout; Ghost cannot distinguish documents in identical windows or verify the outcome of a click."),
         ] {
             ui::panel(ui, t, |ui| {

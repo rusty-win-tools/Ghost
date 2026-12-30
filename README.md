@@ -4,7 +4,7 @@
 
 [Download Ghost for Windows](https://github.com/rusty-win-tools/Ghost/releases/latest)
 
-Ghost records a sequence of **manual left clicks**, not a video or an input macro. Send the small `.ghost` file to someone who has the same app. A translucent pointer guides them through the steps. The marker and status badge do not take focus or intercept clicks.
+Ghost records **manual left clicks**, not a screen recording or input macro. Share a small `.ghost` guide with someone who has the same app, or turn the steps and screenshots you supply into a local demonstration video. The interactive guide's translucent pointer and status badge do not take focus or intercept clicks.
 
 ## Make a walkthrough
 
@@ -22,13 +22,30 @@ Ghost matches the active application by executable **basename** and window class
 
 If a window or control is missing, hidden or covered, Ghost waits. Switch windows, reveal the control or restore the expected layout. For a missing control, you can explicitly choose **Use saved point** in Ghost for this step only, or skip it. Check what is under the marker before clicking, especially with point-based guides or files from others. A point cannot follow a rearranged control. Ghost cannot distinguish identical windows or verify that a click achieved the intended result.
 
+## Make a demo video
+
+1. Open an existing `.ghost` file or record a draft. Choose **Demo video** in the navigation rail. This editor never opens the target app, starts a mouse observer, moves the real pointer or performs the walkthrough.
+2. Select a step and choose **Add images…**, or drop a PNG or JPEG. Use the window's **client area just before the click**, without title bar or borders. Ghost maps the saved X/Y percentages to the entire image, including for control-based steps. Crop, resize or redact the source yourself before import. Review alignment with **Show click**; a different layout can put the marker in the wrong place.
+3. To fill consecutive empty steps, choose multiple images together. Files are sorted by file name; use `01.png`, `02.png`, etc. The whole batch must fit. Choose one image to replace a step, **Remove** to detach it, **Use previous image** to reuse the preceding still, or **Fill gaps** to use this image for later empty steps. Reuse makes the camera pan continuously between targets. Different images dissolve into the next overview.
+4. Drag or type the **Move** time (0.3–4 s), **Pause** after arrival (0.5–12 s) and **Zoom** (100–300%) per step. The camera eases toward each target, with a visible cursor, halo and click pulse. **Show typed prompts in video** is off by default. It includes your nonblank notes, not automatic control labels or IDs. Otherwise Ghost shows generic instructions. Edit notes in **Walkthrough**.
+5. Scrub the timeline, preview from the playhead, or use **From start** (`F5` in this editor). Preview runs at half resolution and may skip frames on slower computers. It stops on missing images. Check each scene, including unzoomed areas and transitions. There is **no automatic redaction**.
+6. Attach every step, choose **MP4** or **AVI**, then **Export…** (`Ctrl+E`). Review the confirmation and choose a **new** local file. Encoding runs in the background with progress and cancellation. Both formats are silent, 1280 × 720 at 30 fps. Only the rendered pixels are exported; Ghost does not copy image metadata, the guide, or source file names into the movie.
+
+**Formats and recovery.** MP4 uses the Windows Media Foundation H.264 encoder. If that component is unavailable (for example on Windows N without the Media Feature Pack), select **AVI** and retry. AVI uses a built-in Motion JPEG writer, needs no installed encoder and can be much larger; the classic AVI limit here is 2 GiB. Shorten the video or use MP4 if it exceeds that size. Neither path needs FFmpeg, a network service or an account. Choose a writable, nonsynced folder with sufficient space. Export stages an unencrypted `.<process-id>.pending` sibling, publishes only a completed movie and never replaces an existing file. Cancellation takes effect between frames. An abrupt termination or storage failure can leave a partial staging file; after closing Ghost, check and remove that file if necessary.
+
+**Draft and privacy.** Screenshots and timing are session-only. `Ctrl+S` saves **only** the original interactive `.ghost` format. Moving or duplicating a step carries its image and timing; deleting or re-recording its target clears them. Reopening a guide starts with no images, and no guide can tell Ghost to load an image. Ghost keeps a decoded snapshot of each imported file, so replacing/redacting the source later does not update the draft: explicitly replace the image in Ghost. Each input is limited to 32 MiB, 8192 pixels per side and 16,777,216 pixels total; the draft allows 384 MiB of decoded images. Reused images share memory. Use still images, not animations. Preview the captions: very long text can be clipped and the bundled font has limited script coverage. These are animated stills, not a live simulation of app behavior.
+
+## Shortcuts
+
 | Shortcut | Action |
 | --- | --- |
 | `Ctrl+Shift+F10` | Stop recording or playback globally |
 | `Ctrl+Shift+F11` | Skip the current step globally during playback |
 | `Esc` | Stop while Ghost has focus; dismiss a confirmation |
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | New / open / save as |
-| `Ctrl+R` / `F5` | Review recording / playback consent |
+| `Ctrl+R` / `F5` | Review recording / guided playback consent outside Demo video |
+| `Space` / `F5` in Demo video | Toggle local preview / preview from the beginning |
+| `Ctrl+E` / `Esc` in Demo video | Review export / pause preview or cancel a job |
 | `Ctrl+Up` / `Ctrl+Down` | Move the selected step |
 | `Ctrl+D` / `Ctrl+Delete` | Duplicate / confirm deletion |
 | `Ctrl+B` | Toggle the navigation rail |
@@ -42,6 +59,6 @@ If a window or control is missing, hidden or covered, Ghost waits. Switch window
 
 ## Build
 
-Windows 10/11 x64 or ARM64, stable Rust with the matching MSVC target, Visual Studio C++ build tools and the Windows SDK are required. Ghost uses the vendored `pulse_ui`/eframe shell, Windows UI Automation and Win32 APIs, `rfd` for file dialogs and Serde for the data format.
+Windows 10/11 x64 or ARM64, stable Rust with the matching MSVC target, Visual Studio C++ build tools and the Windows SDK are required. Ghost uses the vendored `pulse_ui`/eframe shell, Windows UI Automation and Win32 APIs, `rfd` for file dialogs and Serde for the data format. The video path uses `image`, `tiny-skia`, `ab_glyph` and the existing egui fonts. Media Foundation is loaded from the Windows system directory only when exporting MP4.
 
-Run `.\release.ps1` locally. For development use `cargo run`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`. Tests use simulated clicks, geometry and guide data, not a desktop recording.
+Run `.\release.ps1` locally. For development use `cargo run`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`. Tests use simulated clicks and synthetic images, including decoding frames from an exported AVI. On Windows with H.264 encoding available, run `cargo test --locked -- --include-ignored` to also exercise the native MP4 encoder.
