@@ -6,7 +6,10 @@ use crate::{Document, guide::SCALE};
 use jobs::{Done, Job};
 use preview::Preview;
 use pulse_ui::{self as ui, Palette, eframe, egui::*};
-use std::time::{Duration, Instant};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 #[derive(Default)]
 pub struct Studio {
@@ -145,7 +148,14 @@ impl Studio {
         };
     }
 
-    pub fn show(&mut self, ui: &mut Ui, t: Palette, doc: &mut Document, frame: &eframe::Frame) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        t: Palette,
+        doc: &mut Document,
+        frame: &eframe::Frame,
+        dropped: Vec<PathBuf>,
+    ) {
         let ctx = ui.ctx().clone();
         if doc.guide.steps.is_empty() {
             ui.heading("Demo video");
@@ -225,27 +235,20 @@ impl Studio {
             }
             ScrollArea::vertical().id_salt("studio").show(ui, |ui| {
                 let left = (ui.available_width() * 0.32).clamp(228., 330.);
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(left);
-                        ui::panel(ui, t, |ui| {
-                            ui.label(ui::section(format!("Images  ·  {images}/{count}")));
-                            let label = if doc.video.clips[doc.selected].picture.is_some() { "Replace image…" } else { "Add images…" };
-                            import = ui.button(label).clicked();
-                            ui.label(ui::small(t, "Choose or drop PNG/JPEG client areas. Multiple images fill empty steps in file-name order."));
-                            self.steps(ui, t, doc, list_height);
-                            self.reuse(ui, doc);
-                        });
+                ui::split_cards(ui, t, left, |cols| {
+                    cols[0].scope(|ui| {
+                        ui.label(ui::section(format!("Images  ·  {images}/{count}")));
+                        let label = if doc.video.clips[doc.selected].picture.is_some() { "Replace image…" } else { "Add images…" };
+                        import = ui.button(label).clicked();
+                        ui.label(ui::small(t, "Choose or drop PNG/JPEG client areas. Multiple images fill empty steps in file-name order."));
+                        self.steps(ui, t, doc, list_height);
+                        self.reuse(ui, doc);
                     });
-                    ui.vertical(|ui| {
-                        ui.set_width(ui.available_width());
-                        ui::panel(ui, t, |ui| self.viewer(ui, t, doc));
-                    });
+                    self.viewer(cols[1], t, doc);
                 });
             });
         });
         if !self.confirm {
-            let dropped = ui::dropped(&ctx);
             if import || !dropped.is_empty() {
                 self.start(Job::import(&ctx, frame, doc, dropped));
             } else if export || ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::E)) {

@@ -3,6 +3,7 @@ use egui::*;
 mod mark;
 pub mod native;
 mod tokens;
+mod worksets;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -94,6 +95,7 @@ pub fn run<A: eframe::App + 'static>(
 }
 
 pub struct Shell {
+    desk: worksets::Desk,
     pub dir: PathBuf,
     pub t: Palette,
     name: &'static str,
@@ -108,6 +110,7 @@ impl Shell {
         let prefs = fs::read(dir.join("appearance")).unwrap_or_default();
         let light = prefs.first() == Some(&1);
         let shell = Self {
+            desk: worksets::Desk::new(&dir, &cc.egui_ctx),
             t: Palette::new(light, name),
             dir,
             name,
@@ -185,24 +188,24 @@ impl Shell {
             )
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = UNIT;
-                ui.horizontal(|ui| {
-                    if !compact {
-                        ui.add_space(4.);
-                        ui.label(RichText::new(self.name).font(bold(25.)).color(t.accent));
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let code = if compact { "\u{e76c}" } else { "\u{e76b}" };
-                        if glyph_button(ui, code, "Toggle sidebar  (Ctrl+B)").clicked() {
-                            self.compact = !self.compact;
+                if sidebar_header(ui, t, self.name, self.name, compact) {
+                    self.compact = !self.compact;
+                }
+                ui.add_space(12.);
+                let bottom = if compact { 52. } else { 82. };
+                ScrollArea::vertical()
+                    .id_salt("pages")
+                    .max_height((ui.available_height() - bottom).max(60.))
+                    .show(ui, |ui| {
+                        for (index, &(icon, text)) in items.iter().enumerate() {
+                            if nav_row(ui, t, compact, icon, text, index == *page).clicked() {
+                                *page = index;
+                            }
+                        }
+                        if !items.is_empty() {
+                            self.desk.button(ui, t, compact);
                         }
                     });
-                });
-                ui.add_space(22.);
-                for (index, &(icon, text)) in items.iter().enumerate() {
-                    if nav_row(ui, t, compact, icon, text, index == *page).clicked() {
-                        *page = index;
-                    }
-                }
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     let (icon, label) = if self.light {
                         ("\u{e708}", "Dark theme")
@@ -220,6 +223,7 @@ impl Shell {
                     }
                 });
             });
+        self.desk.show(ctx, t, page, items);
         if before != (self.compact, self.light) {
             if let Err(e) = save(
                 &self.dir.join("appearance"),
@@ -230,6 +234,55 @@ impl Shell {
             ctx.request_repaint();
         }
     }
+}
+
+fn logo(ui: &mut Ui, t: Palette, name: &str) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.), Sense::hover());
+    let (_, lines) = mark::design(name);
+    let mut bounds = Rect::NOTHING;
+    for &(x, y, u, v) in lines {
+        bounds.extend_with(pos2(x as f32, y as f32));
+        bounds.extend_with(pos2(u as f32, v as f32));
+    }
+    let stroke = Stroke::new(2.4_f32, t.accent);
+    let scale = (rect.width() - stroke.width) / bounds.width().max(bounds.height()).max(1.);
+    let at = |x: i16, y: i16| rect.center() + (pos2(x as f32, y as f32) - bounds.center()) * scale;
+    for &(x, y, u, v) in lines {
+        ui.painter().line_segment([at(x, y), at(u, v)], stroke);
+    }
+    response
+}
+
+fn sidebar_header(ui: &mut Ui, t: Palette, name: &str, title: &str, compact: bool) -> bool {
+    if compact {
+        return ui
+            .vertical_centered(|ui| {
+                ui.spacing_mut().button_padding.x = 8.;
+                logo(ui, t, name).on_hover_text(title);
+                glyph_button(ui, "\u{e76c}", "Expand sidebar  (Ctrl+B)").clicked()
+            })
+            .inner;
+    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().button_padding.x = 8.;
+        ui.spacing_mut().item_spacing.x = 7.;
+        ui.add_space(8.);
+        logo(ui, t, name).on_hover_text(title);
+        let width = (ui.available_width() - CONTROL - ui.spacing().item_spacing.x).max(1.);
+        let natural = ui
+            .painter()
+            .layout_no_wrap(title.to_owned(), bold(25.), t.accent)
+            .size()
+            .x;
+        let size = (25. * width / natural.max(1.)).clamp(16., 25.).floor();
+        ui.allocate_ui(vec2(width, CONTROL), |ui| {
+            ui.set_min_width(width);
+            ui.add(Label::new(RichText::new(title).font(bold(size)).color(t.accent)).truncate())
+                .on_hover_text(title);
+        });
+        glyph_button(ui, "\u{e76b}", "Collapse sidebar  (Ctrl+B)").clicked()
+    })
+    .inner
 }
 
 fn nav_row(
@@ -301,6 +354,57 @@ pub fn panel<R>(ui: &mut Ui, t: Palette, inner: impl FnOnce(&mut Ui) -> R) -> R 
         })
         .inner
 }
+pub fn card_row<R>(
+    ui: &mut Ui,
+    t: Palette,
+    columns: usize,
+    draw: impl FnOnce(&mut [&mut Ui]) -> R,
+) -> R {
+    ui.columns(columns.max(1), |cells| framed_row(cells, t, draw))
+}
+
+pub fn split_cards<R>(
+    ui: &mut Ui,
+    t: Palette,
+    left_width: f32,
+    draw: impl FnOnce(&mut [&mut Ui]) -> R,
+) -> R {
+    let rect = ui.available_rect_before_wrap();
+    let gap = ui.spacing().item_spacing.x;
+    let split = rect.left() + left_width.clamp(0., (rect.width() - gap).max(0.));
+    let mut areas = [rect; 2];
+    areas[0].max.x = split;
+    areas[1].min.x = split + gap;
+    let mut cells = areas.map(|area| ui.new_child(UiBuilder::new().max_rect(area)));
+    let result = framed_row(&mut cells, t, draw);
+    ui.advance_cursor_after_rect(cells[0].min_rect().union(cells[1].min_rect()));
+    result
+}
+
+/// Lay out content once, then paint each occupied frame to the tallest card in this row.
+fn framed_row<R>(cells: &mut [Ui], t: Palette, draw: impl FnOnce(&mut [&mut Ui]) -> R) -> R {
+    let mut frames: Vec<_> = cells.iter_mut().map(|cell| card(t).begin(cell)).collect();
+    let mut bodies: Vec<_> = frames.iter_mut().map(|f| &mut f.content_ui).collect();
+    for body in &mut bodies {
+        body.set_width(body.available_width());
+    }
+    let result = draw(&mut bodies);
+    let bottom = frames
+        .iter()
+        .filter(|f| f.content_ui.min_size().y > 0.)
+        .map(|f| f.frame.outer_rect(f.content_ui.min_rect()).bottom())
+        .fold(f32::NEG_INFINITY, f32::max);
+    for (mut frame, cell) in frames.into_iter().zip(cells) {
+        if frame.content_ui.min_size().y > 0. {
+            frame
+                .content_ui
+                .expand_to_include_y(bottom - frame.frame.total_margin().bottom);
+            frame.end(cell);
+        }
+    }
+    result
+}
+
 pub fn small(t: Palette, text: impl Into<String>) -> RichText {
     RichText::new(text).size(CAPTION).color(t.sub)
 }
@@ -593,11 +697,53 @@ pub fn bytes(n: u64) -> String {
 }
 
 pub fn dropped(ctx: &Context) -> Vec<PathBuf> {
-    ctx.input(|i| {
-        i.raw
-            .dropped_files
-            .iter()
-            .filter_map(|f| f.path.clone())
-            .collect()
-    })
+    worksets::receive(
+        ctx,
+        ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        }),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_cards_preserve_the_image_list_width_and_clear_the_next_row() {
+        let ctx = Context::default();
+        let t = Palette::new(false, "Ghost");
+        for tall in [0, 1] {
+            let mut next = Rect::NOTHING;
+            let output = ctx.run(RawInput::default(), |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    ui.set_width(720.);
+                    split_cards(ui, t, 230., |cols| {
+                        cols[0].label("Images");
+                        cols[1].label("Preview");
+                        cols[tall].add_space(140.);
+                    });
+                    next = ui.label("Following row").rect;
+                });
+            });
+            let frames = output
+                .shapes
+                .into_iter()
+                .filter_map(|clipped| match clipped.shape {
+                    Shape::Rect(r) if r.fill == t.panel => Some(r.rect),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(frames.len(), 2);
+            assert_eq!(frames[0].width(), 230.);
+            assert!(frames[0].right() < frames[1].left());
+            assert!(frames[1].width() > frames[0].width());
+            assert_eq!(frames[0].y_range(), frames[1].y_range());
+            assert!(frames[0].bottom() < next.top());
+        }
+    }
 }

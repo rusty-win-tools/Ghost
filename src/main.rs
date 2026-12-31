@@ -370,8 +370,7 @@ impl Ghost {
         Ok(())
     }
 
-    fn shortcut(&mut self, ctx: &egui::Context) -> Option<Action> {
-        let dropped = ui::dropped(ctx);
+    fn shortcut(&mut self, ctx: &egui::Context, dropped: &[PathBuf]) -> Option<Action> {
         if let Some(path) = dropped.first()
             && (self.page != 1
                 || (dropped.len() == 1
@@ -422,6 +421,7 @@ impl eframe::App for Ghost {
         self.poll_file();
         self.poll_session();
         let mut requested = None;
+        let mut dropped = Vec::new();
         let busy = self.file_job.is_some() || self.active.is_some() || self.studio.busy();
         if busy {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -452,7 +452,8 @@ impl eframe::App for Ghost {
             self.exit_after_stop = false;
             requested = Some(Action::Exit);
         } else if !busy && self.confirm.is_none() {
-            requested = self.shortcut(ctx);
+            dropped = ui::dropped(ctx);
+            requested = self.shortcut(ctx, &dropped);
         }
 
         self.shell.nav(
@@ -486,7 +487,7 @@ impl eframe::App for Ghost {
             } else if self.active.is_some() {
                 self.doc.live_steps(ui, t);
             } else if video_page {
-                self.studio.show(ui, t, &mut self.doc, frame);
+                self.studio.show(ui, t, &mut self.doc, frame, dropped);
             } else {
                 if self.file_job.is_some() {
                     ui.horizontal(|ui| {

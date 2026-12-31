@@ -93,13 +93,13 @@ impl Ghost {
             ScrollArea::vertical().show(ui, |ui| {
                 ui::empty(ui, t, "\u{e962}", "Show the next click",
                     "Record left clicks and share a portable .ghost guide. For a movie, supply screenshots in Demo video.");
-                ui.columns(2, |cols| {
-                    ui::panel(&mut cols[0], t, |ui| {
+                ui::card_row(ui, t, 2, |cols| {
+                    cols[0].scope(|ui| {
                         ui.label(ui::section("1   Record a path"));
                         ui.label("Choose Record, switch to the app and click through it. Stop with Ctrl+Shift+F10.");
                         ui.label(ui::small(t, "No typing, screenshots or window titles."));
                     });
-                    ui::panel(&mut cols[1], t, |ui| {
+                    cols[1].scope(|ui| {
                         ui.label(ui::section("2   Follow the ghost"));
                         ui.label("Play the guide and switch to the target app. Click through the translucent marker yourself.");
                         ui.label(ui::small(t, "Nothing launches or clicks for you."));
@@ -107,9 +107,9 @@ impl Ghost {
                 });
             });
         } else {
-            ui.columns(2, |cols| {
-                let mut chosen = self.doc.step_list(&mut cols[0], t, true);
-                let inspected = self.doc.inspector(&mut cols[1], t);
+            ui::card_row(ui, t, 2, |cols| {
+                let mut chosen = self.doc.step_list(cols[0], t, true);
+                let inspected = self.doc.inspector(cols[1], t);
                 if chosen.is_none() {
                     chosen = inspected;
                 }
@@ -217,7 +217,7 @@ impl Document {
     fn step_list(&mut self, ui: &mut Ui, t: Palette, editable: bool) -> Option<Action> {
         let mut action = None;
         let count = self.guide.steps.len();
-        ui::panel(ui, t, |ui| {
+        ui.scope(|ui| {
             ui.label(ui::section(if editable { "Steps" } else { "Sequence" }));
             ScrollArea::vertical()
                 .id_salt("steps")
@@ -269,7 +269,7 @@ impl Document {
 
     pub(super) fn live_steps(&mut self, ui: &mut Ui, t: Palette) {
         if !self.guide.steps.is_empty() {
-            self.step_list(ui, t, false);
+            ui::panel(ui, t, |ui| self.step_list(ui, t, false));
         }
     }
 
@@ -278,7 +278,7 @@ impl Document {
         let i = self.selected;
         let count = self.guide.steps.len();
         let step = &mut self.guide.steps[i];
-        ui::panel(ui, t, |ui| {
+        ui.scope(|ui| {
             ScrollArea::vertical()
                 .id_salt(("details", i))
                 .auto_shrink([false, false])
