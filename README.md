@@ -91,6 +91,23 @@ Removing a workset never removes source files.
 From Hub or a shortcut, `Ghost.exe --handoff "C:\Example\input"` routes local
 paths through the same import flow at startup. Use supported input types only.
 
+## WinUI 3 preview
+
+The optional WinUI 3 interface uses a local Rust engine. It stores its own settings
+and Worksets under `%LOCALAPPDATA%\Rusty\Ghost.WinUI`. The release downloads
+still use the original interface; some features and shortcuts differ.
+
+From the repository root, with the .NET 10 SDK, Windows App Runtime 2, stable Rust
+for MSVC, Visual C++ tools and the Windows SDK:
+
+```powershell
+dotnet build .\winui\RustyGhost.csproj -c Release -r win-x64
+cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml
+```
+
+Open `RustyGhost.exe` in the build output. Keep `rusty-ghost-engine.exe` and
+the other output files beside it. Press **Ctrl+Alt+J** for Worksets and help.
+
 ## Build
 
 Windows 10/11 x64 or ARM64, stable Rust with the matching MSVC target, Visual Studio C++ build tools and the Windows SDK are required. Ghost uses the vendored `pulse_ui`/eframe shell, Windows UI Automation and Win32 APIs, `rfd` for file dialogs and Serde for the data format. The video path uses `image`, `tiny-skia`, `ab_glyph` and the existing egui fonts. Media Foundation is loaded from the Windows system directory only when exporting MP4.
