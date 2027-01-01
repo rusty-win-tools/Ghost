@@ -77,6 +77,13 @@ If a window or control is missing, hidden or covered, Ghost waits. Switch window
 - Ghost excludes its own windows, the desktop and taskbar classes. Recognized password targets are ignored. Short filtered labels for buttons, checkboxes, radio buttons and menu items are optional and off by default; field values are never requested. Applications control their accessibility metadata. Even a control ID, label, prompt or position could identify private content. Avoid sensitive workflows and inspect guides before sharing. Ghost stores shell appearance preferences and a session lock under local application data.
 - Use ordinary foreground applications on the same interactive Windows desktop. Title bars, non-client areas, typing, right clicks, scrolling and drag actions are not steps. Very fast, transient or elevated controls, games, secure desktops and custom surfaces may not be accessible. Allow the next marker to appear before each click. Windows with changing classes, localized labels, duplicated IDs or different layouts may need re-recording.
 
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
+
 ## Worksets and offline guide
 
 Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
