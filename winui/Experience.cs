@@ -26,26 +26,31 @@ public sealed partial class MainWindow
     private readonly TextBox title = Input("Walkthrough title", 80), app = Input("Executable name (.exe)", 128);
     private readonly TextBox windowClass = Input("Window class", 160), prompt = Input("Prompt", 140);
     private readonly NumberBox x = Number("X (%)", 0, 100, 50), y = Number("Y (%)", 0, 100, 50);
-    private readonly TextBlock location = Caption("Local draft"), metadata = Note(""), attached = Caption("");
+    private readonly TextBlock location = Caption("Local draft"), metadata = Hint(""), attached = Hint(""), targetHint = Hint("");
     private readonly Button pointOnly = new() { Content = "Use point only" };
     private readonly ComboBox stepPicker = new(), clipPicker = new();
-    private readonly Grid stage = new() { Background = new SolidColorBrush(Colors.DarkSlateGray) };
+    private readonly Grid stage = new() { Background = new SolidColorBrush(Colors.Transparent) };
     private readonly Canvas overlay = new() { IsHitTestVisible = false };
     private readonly Image still = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
     private readonly ProgressRing loading = new() { Height = 36, Width = 36, IsHitTestVisible = false };
-    private readonly StackPanel editorSide = new() { Spacing = 10 };
+    private readonly StackPanel stepTools = new() { Spacing = 8 }, stillTools = new() { Spacing = 8 };
+    private readonly TextBlock firstStep = Hint("Enter the executable and window class, position the target, then choose Apply. Or choose Record to review desktop recording options.");
     private readonly TextBlock rehearsalText = Note(""), instructions = Note("");
     private readonly Grid editor = new(), rehearsal = new();
-    private readonly TextBlock timeline = Caption(""), movieStatus = Note("");
+    private readonly ProgressBar practiceProgress = new() { Maximum = 1, Visibility = Visibility.Collapsed };
+    private readonly ContentControl practiceIntro = new() { IsTabStop = false, MaxWidth = 410, Margin = new(16), VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock timeline = RustyUi.Cell("", muted: true), playTime = RustyUi.Cell("", true), movieStatus = Hint("");
     private readonly Image frame = new() { Stretch = Stretch.Uniform };
+    private readonly Border missingStill = RustyUi.Empty("\uE8B9", "No still to preview",
+        "Select a walkthrough step and add a reviewed PNG or JPEG of the client area.");
     private readonly Slider scrub = new() { Minimum = 0, StepFrequency = 1 };
     private readonly CheckBox captions = new() { Content = "Show my typed prompts" };
     private readonly NumberBox move = Number("Move (s)", 0.3, 4, 1.2), pause = Number("Pause (s)", 0.5, 12, 1.8);
     private readonly Slider zoom = new() { Header = "Zoom (%)", Minimum = 100, Maximum = 300, StepFrequency = 5, Value = 180 };
     private readonly TextBox movieName = Input("Movie name", 100);
     private readonly ComboBox format = new() { Header = "Movie format", ItemsSource = new[] { "MP4", "AVI" }, SelectedIndex = 0 };
-    private readonly ProgressBar progress = new() { Minimum = 0, Maximum = 1 };
-    private readonly Button cancel = new() { Content = "Cancel operation", IsEnabled = false };
+    private readonly ProgressBar progress = new() { Minimum = 0, Maximum = 1, Visibility = Visibility.Collapsed };
+    private readonly Button cancel = new() { Content = "Cancel operation", IsEnabled = false, Visibility = Visibility.Collapsed };
     private readonly Button skip = new() { Content = "Skip", IsEnabled = false }, stop = new() { Content = "Stop", IsEnabled = false };
     private Draft? draft;
     private string? guidePath;
@@ -62,17 +67,25 @@ public sealed partial class MainWindow
     private static TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
     private static NumberBox Number(string label, double min, double max, double value) => new()
     {
-        Header = label, Minimum = min, Maximum = max, Value = value, Width = 118,
+        Header = label, Minimum = min, Maximum = max, Value = value, MinWidth = 0,
         SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, SmallChange = 0.1
     };
     private static int Scaled(NumberBox box, int factor) => double.IsFinite(box.Value)
         ? (int)Math.Round(box.Value * factor) : throw new InvalidOperationException($"Enter {box.Header}.");
 
-    private static StackPanel Strip(params UIElement[] controls)
+    private static TextBlock Hint(string text)
     {
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var c in controls) bar.Children.Add(c);
-        return bar;
+        var hint = Caption(text);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.TextTrimming = TextTrimming.None;
+        return hint;
+    }
+
+    private static Border StageSurface(UIElement content)
+    {
+        var sheet = RustyUi.Inset(content);
+        sheet.Padding = new(0);
+        return sheet;
     }
 
     private static Grid Pane(FrameworkElement above, FrameworkElement body, FrameworkElement below)
@@ -89,16 +102,38 @@ public sealed partial class MainWindow
         return grid;
     }
 
-    private static Grid Split(FrameworkElement left, StackPanel right)
+    private static Grid Split(FrameworkElement left, StackPanel right, FrameworkElement? pinned = null)
     {
-        var grid = new Grid { ColumnSpacing = 14 };
+        var grid = new Grid { ColumnSpacing = 12 };
         grid.ColumnDefinitions.Add(new());
-        grid.ColumnDefinitions.Add(new() { Width = new GridLength(306) });
-        var side = Card(new ScrollViewer { Content = right });
+        grid.ColumnDefinitions.Add(new() { Width = new GridLength(320) });
+        grid.RowDefinitions.Add(new());
+        grid.RowDefinitions.Add(new() { Height = new GridLength(0) });
+        right.Padding = new(0, 0, 6, 0);
+        var panel = new Grid { Children = { new ScrollViewer { Content = right } } };
+        if (pinned != null)
+        {
+            panel.RowDefinitions.Add(new());
+            panel.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            pinned.Margin = new(0, 10, 0, 0);
+            Grid.SetRow(pinned, 1);
+            panel.Children.Add(pinned);
+        }
+        var side = Card(panel);
         side.Padding = new(14);
         Grid.SetColumn(side, 1);
         grid.Children.Add(left);
         grid.Children.Add(side);
+        grid.SizeChanged += (_, e) =>
+        {
+            bool below = e.NewSize.Width < 680;
+            grid.ColumnDefinitions[1].Width = new GridLength(below ? 0 : Math.Clamp(e.NewSize.Width * .36, 320, 396));
+            grid.RowDefinitions[1].Height = below ? new GridLength(.7, GridUnitType.Star) : new GridLength(0);
+            grid.ColumnSpacing = below ? 0 : 12;
+            grid.RowSpacing = below ? 12 : 0;
+            Grid.SetColumn(side, below ? 0 : 1);
+            Grid.SetRow(side, below ? 1 : 0);
+        };
         return grid;
     }
 
@@ -140,6 +175,7 @@ public sealed partial class MainWindow
         stage.Children.Add(overlay);
         stage.Children.Add(loading);
         stage.SizeChanged += (_, _) => Paint();
+        stage.ActualThemeChanged += (_, _) => Paint();
         stage.PointerPressed += Press;
         stage.PointerMoved += Drag;
         stage.PointerReleased += Release;
@@ -153,27 +189,39 @@ public sealed partial class MainWindow
             if (await ConfirmAsync("Use only the saved point?", "This removes the recorded control ID, label and bounds from the draft.", "Remove control"))
                 await StepCommand("point_only");
         });
-        var tools = Strip(ActionButton("Earlier", () => MoveBy(-1)), ActionButton("Later", () => MoveBy(1)),
-            ActionButton("Duplicate", () => StepCommand("duplicate")), ActionButton("Delete", Delete));
-        var left = Pane(new StackPanel { Spacing = 9, Children = { location, stepPicker,
-            new ScrollViewer { Content = tools, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled } } }, editor,
-            Note("Click or drag the ring to position a point within the client area, without title bars or borders. Desktop guidance requires separate review."));
-        foreach (var c in new UIElement[]
+        stepTools.Children.Add(stepPicker);
+        stepTools.Children.Add(RustyUi.Toolbar(ActionButton("Earlier", () => MoveBy(-1)), ActionButton("Later", () => MoveBy(1)),
+            ActionButton("Duplicate", () => StepCommand("duplicate")), ActionButton("Delete", Delete)));
+        var left = Pane(new StackPanel { Spacing = 8, Children = { location, stepTools, firstStep } },
+            StageSurface(editor), targetHint);
+        var reset = IconButton("\uE777", "Reset unapplied fields");
+        reset.Click += async (_, _) => await GuardAsync(ResetFields);
+        var edits = RustyUi.Toolbar(ActionButton("Apply", () => Apply(false), true),
+            ActionButton("Append step", () => Apply(true)), reset);
+        prompt.TextWrapping = TextWrapping.Wrap;
+        prompt.MaxHeight = 106;
+        prompt.PlaceholderText = "Optional instruction";
+        stillTools.Children.Add(RustyUi.Toolbar(pointOnly, ActionButton("Re-record…", () => DesktopSession("replace"))));
+        stillTools.Children.Add(Heading("Reference still"));
+        stillTools.Children.Add(attached);
+        stillTools.Children.Add(RustyUi.Toolbar(ActionButton("Add images…", Attach),
+            ActionButton("Use previous", () => StepCommand("reuse")), ActionButton("Detach image", () => StepCommand("detach"))));
+        stillTools.Children.Add(Hint("Review each PNG or JPEG for private information. Images and movie timing stay in this session."));
+        var editorSide = new StackPanel
         {
-            title, app, windowClass, prompt, Strip(x, y), metadata, pointOnly,
-            Strip(ActionButton("Apply", () => Apply(false), true), ActionButton("Append step", () => Apply(true))),
-            Strip(ActionButton("Reset fields", ResetFields), ActionButton("Re-record…", () => DesktopSession("replace"))),
-            Heading("Reference still"), attached, Strip(ActionButton("Add images…", Attach), ActionButton("Use previous", () => StepCommand("reuse"))),
-            ActionButton("Detach image", () => StepCommand("detach")),
-            Note("Use a PNG or JPEG that you have reviewed for private information. Images and movie timing are session-only.")
-        }) editorSide.Children.Add(c);
-        AddPage("Walkthrough", "\uE8EF", Split(left, editorSide), () => Show(0),
-            Strip(ActionButton("Record…", () => DesktopSession("append")), ActionButton("Play…", () => DesktopSession("play")),
+            Spacing = 10,
+            Children = { title, Heading("Step target"), app, windowClass, prompt, RustyUi.Cells((x, 1), (y, 1)), metadata, stillTools }
+        };
+        AddPage("Walkthrough", "\uE8EF", Split(left, editorSide, edits), () => Show(0),
+            RustyUi.Toolbar(ActionButton("Record…", () => DesktopSession("append")), ActionButton("Play…", () => DesktopSession("play")),
                 ActionButton("New", New), ActionButton("Open", Open), ActionButton("Save as", Save, true)));
+        rehearsal.Children.Add(practiceIntro);
+        AutomationProperties.SetName(practiceProgress, "Walkthrough progress");
         skip.Click += async (_, _) => await GuardAsync(() => Advance(true));
         stop.Click += async (_, _) => await GuardAsync(() => StopPractice("Rehearsal stopped."));
-        AddPage("Rehearse", "\uE768", Pane(rehearsalText, rehearsal, instructions), () => Show(1),
-            Strip(ActionButton("Start", StartPractice, true), skip, stop));
+        var practiceHeader = new StackPanel { Spacing = 8, Children = { rehearsalText, practiceProgress } };
+        AddPage("Rehearse", "\uE768", Pane(practiceHeader, StageSurface(rehearsal), instructions), () => Show(1),
+            RustyUi.Toolbar(ActionButton("Start", StartPractice, true), skip, stop));
         AddPage("Demo video", "\uE714", Studio(), () => Show(2));
         AddPage("Desktop guidance", "\uE7C8", DesktopPage(), () => Show(3));
     }
@@ -191,7 +239,7 @@ public sealed partial class MainWindow
         if (index == 1)
         {
             rehearsalText.Text = "Practice inside Ghost";
-            instructions.Text = "Start to follow the guide on this canvas only. Nothing opens, clicks or records outside Ghost.";
+            instructions.Text = "Rehearsal stays on this canvas. Nothing opens, clicks or records outside Ghost.";
         }
         if (draft == null && !busy) await Change(new { op = "state" });
         else if (!busy && !exporting && !desktopActive) await ShowImage();
@@ -252,6 +300,11 @@ public sealed partial class MainWindow
             x.IsEnabled = y.IsEnabled = control == null;
             metadata.Text = control == null ? "Point target • percentage of the client area"
                 : $"{control.Kind} • ID: {control.Id ?? "—"} • Label: {control.Name ?? "—"}";
+            targetHint.Text = control == null
+                ? "Click or drag the ring within the client area, excluding title bars and borders. Desktop guidance requires separate review."
+                : "The ring is bound to a recorded control. Use point only to remove the control and position it manually.";
+            firstStep.Visibility = ShowIf(s == null);
+            stillTools.Visibility = stepTools.Visibility = ShowIf(s != null);
             attached.Text = s?.Clip.Image ?? "No image attached";
             if (!keepTiming) ResetTiming();
             scrub.Maximum = Math.Max(1, TotalFrames - 1);
@@ -361,6 +414,15 @@ public sealed partial class MainWindow
             if (Selected?.Clip.Image != null) await RenderFrame();
             return;
         }
+        if (page == 1)
+        {
+            practiceProgress.Visibility = ShowIf(practicing);
+            practiceIntro.Visibility = ShowIf(!practicing);
+            if (!practicing)
+                practiceIntro.Content = draft is { Steps.Length: > 0 }
+                    ? RustyUi.Empty("\uE768", draft.Title, $"Choose Start to follow {draft.Steps.Length} steps using your own clicks.")
+                    : RustyUi.Empty("\uE8EF", "No steps to rehearse", "Open a .ghost guide or add a step in Walkthrough, then return here.");
+        }
         photo = null;
         still.Source = null;
         overlay.Children.Clear();
@@ -397,19 +459,19 @@ public sealed partial class MainWindow
         var area = Area;
         if (area.Width <= 0 || area.Height <= 0) return;
         stage.Clip = new RectangleGeometry { Rect = new Rect(0, 0, stage.ActualWidth, stage.ActualHeight) };
-        var accent = new SolidColorBrush(Colors.Aquamarine);
+        if (page == 1 && !practicing) return;
+        bool dark = stage.ActualTheme == ElementTheme.Dark;
+        var accent = new SolidColorBrush(photo != null || dark ? Colors.Aquamarine : Colors.Teal);
         if (photo == null)
         {
-            Put(new Rectangle { Width = area.Width, Height = area.Height, Fill = new SolidColorBrush(Colors.MidnightBlue),
-                Stroke = new SolidColorBrush(Colors.SlateGray), StrokeThickness = 2 }, area.X, area.Y);
+            Put(new Border { Style = StyleFor("Card"), Width = area.Width, Height = area.Height }, area.X, area.Y);
+            var brush = new SolidColorBrush(Windows.UI.Color.FromArgb(68, 110, 138, 158));
             for (int i = 1; i < 10; i++)
             {
-                var brush = new SolidColorBrush(Windows.UI.Color.FromArgb(60, 135, 180, 210));
                 Put(new Rectangle { Width = 1, Height = area.Height, Fill = brush }, area.X + area.Width * i / 10, area.Y);
                 Put(new Rectangle { Width = area.Width, Height = 1, Fill = brush }, area.X, area.Y + area.Height * i / 10);
             }
         }
-        if (page == 1 && !practicing) return;
         var step = VisibleStep;
         double fx = practicing && step != null ? step.At.X / 1e6 : x.Value / 100;
         double fy = practicing && step != null ? step.At.Y / 1e6 : y.Value / 100;
@@ -492,6 +554,7 @@ public sealed partial class MainWindow
     private async Task PracticeStep()
     {
         if (VisibleStep is not Step s || draft == null) return;
+        practiceProgress.Value = (practiceIndex + 1d) / draft.Steps.Length;
         rehearsalText.Text = $"{practiceIndex + 1} of {draft.Steps.Length}   ·   {s.App}   ·   {s.Caption}";
         instructions.Text = $"Click the highlighted target.   •   {skipped} skipped";
         await ShowImage();
@@ -517,7 +580,10 @@ public sealed partial class MainWindow
     private FrameworkElement Studio()
     {
         movieName.Text = "Walkthrough";
+        format.HorizontalAlignment = HorizontalAlignment.Stretch;
         AutomationProperties.SetName(scrub, "Movie playhead");
+        AutomationProperties.SetName(progress, "Movie operation progress");
+        ToolTipService.SetToolTip(previewMovie, "Preview or pause (Space)");
         scrub.ValueChanged += async (_, _) =>
         {
             if (filling) return;
@@ -529,36 +595,40 @@ public sealed partial class MainWindow
         captions.Click += async (_, _) => await GuardAsync(RenderFrame);
         cancel.Click += (_, _) => { cancelling = true; cancel.IsEnabled = false; };
         previewMovie.Click += async (_, _) => await GuardAsync(() => PlayMovie(false));
-        var left = Pane(new StackPanel { Spacing = 10, Children = { clipPicker, timeline } },
-            new Border { Background = new SolidColorBrush(Colors.MidnightBlue), Child = frame, CornerRadius = new(10) },
-            new StackPanel { Spacing = 8, Children = { scrub,
-                new ScrollViewer
-                {
-                    HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                    Content = Strip(previewMovie, ActionButton("From start", () => PlayMovie(true)), ActionButton("Step start", StepStart),
-                        ActionButton("Show click", ShowClick))
-                },
-                progress, movieStatus, cancel } });
+        missingStill.VerticalAlignment = VerticalAlignment.Center;
+        missingStill.MaxWidth = 372;
+        missingStill.Margin = new(14);
+        var position = RustyUi.Cells((timeline, 1), (playTime, 1));
+        position.ColumnDefinitions[1].Width = GridLength.Auto;
+        var playback = RustyUi.Toolbar(previewMovie, ActionButton("From start", () => PlayMovie(true)),
+            ActionButton("Step start", StepStart), ActionButton("Show click", ShowClick));
+        var left = Pane(new StackPanel { Spacing = 8, Children = { clipPicker, position } },
+            StageSurface(new Grid { Children = { frame, missingStill } }),
+            new StackPanel { Spacing = 6, Children = { scrub, playback, progress, movieStatus, cancel } });
+        zoom.Header = $"Zoom · {zoom.Value:0}%";
+        zoom.ValueChanged += (_, e) => zoom.Header = $"Zoom · {e.NewValue:0}%";
+        var timing = RustyUi.Toolbar(ActionButton("Apply timing", async () =>
+        {
+            RequireApplied(applyingTiming: true);
+            await Change(new { op = "timing", index = Index, timing = new { move_ds = Scaled(move, 10), pause_ds = Scaled(pause, 10), zoom = (int)zoom.Value } });
+        }), ActionButton("Revert", () => { ResetTiming(); return Task.CompletedTask; }));
         var right = new StackPanel
         {
             Spacing = 10, Children =
             {
-                Heading("Still & timing"), Strip(ActionButton("Add images…", Attach), ActionButton("Use previous", () => StepCommand("reuse"))),
-                Strip(ActionButton("Remove", () => StepCommand("detach")), ActionButton("Fill gaps", () => StepCommand("fill"))),
-                Note("Batch adds fill consecutive empty steps, sorted by filename. Use PNG or JPEG client areas."),
-                TimingControl(move), TimingControl(pause), zoom, captions, Strip(ActionButton("Apply timing", async () =>
-                {
-                    RequireApplied(applyingTiming: true);
-                    await Change(new { op = "timing", index = Index, timing = new { move_ds = Scaled(move, 10), pause_ds = Scaled(pause, 10), zoom = (int)zoom.Value } });
-                }), ActionButton("Revert", () => { ResetTiming(); return Task.CompletedTask; })),
+                Heading("Reference images"),
+                RustyUi.Toolbar(ActionButton("Add images…", Attach), ActionButton("Use previous", () => StepCommand("reuse")),
+                    ActionButton("Remove", () => StepCommand("detach")), ActionButton("Fill gaps", () => StepCommand("fill"))),
+                Hint("Use reviewed PNG or JPEG client areas. Multiple images fill consecutive empty steps in filename order."),
+                Heading("Step timing"), TimingControl(move), TimingControl(pause), zoom, timing,
                 ActionButton("Default timing & zoom", () =>
                 {
                     RequireApplied(applyingTiming: true);
                     return Change(new { op = "timing", index = Index, timing = new { move_ds = 12, pause_ds = 18, zoom = 180 } });
                 }),
-                Heading("Silent video"), format, movieName, ActionButton("Export to folder", Export, true),
-                Note("1280 × 720 at 30 fps. Images are not redacted. Use reviewed stills only. Never overwrites an existing video.")
+                Heading("Silent video"), RustyUi.Cells((format, 1), (movieName, 1.35)), captions,
+                Hint("1280 × 720 at 30 fps. Images are not redacted. Use reviewed stills only. Existing videos are never replaced."),
+                ActionButton("Export to folder…", Export, true)
             }
         };
         return Split(left, right);
