@@ -13,6 +13,7 @@ public sealed partial class MainWindow
     private readonly Button skipDesktop = new() { Content = "Skip", IsEnabled = false };
     private readonly Button usePoint = new() { Content = "Use saved point", IsEnabled = false };
     private readonly StackPanel desktopChoices = new() { Spacing = 10 };
+    private readonly Panel desktopActions = RustyUi.Toolbar();
     private bool desktopActive, desktopStopping;
     private int? desktopStep, requestedStep;
     private string desktopCommand = "poll";
@@ -33,18 +34,35 @@ public sealed partial class MainWindow
         desktopChoices.Children.Add(ActionButton("Record clicks…", () => DesktopSession("append"), true));
         desktopChoices.Children.Add(ActionButton("Re-record selected target…", () => DesktopSession("replace")));
         desktopChoices.Children.Add(ActionButton("Start guided playback…", () => DesktopSession("play")));
+        desktopActions.Visibility = Visibility.Collapsed;
+        stopDesktop.Style = StyleFor("AccentButtonStyle");
+        ToolTipService.SetToolTip(stopDesktop, "Stop anywhere (Ctrl+Shift+F10)");
+        ToolTipService.SetToolTip(skipDesktop, "Skip this step (Ctrl+Shift+F11)");
+        desktopActions.Children.Add(stopDesktop);
+        desktopActions.Children.Add(skipDesktop);
+        desktopActions.Children.Add(usePoint);
+        var shortcuts = new StackPanel
+        {
+            Spacing = 6, Children =
+            {
+                RustyUi.Cells((Hint("Stop anywhere"), 1), (Note("Ctrl+Shift+F10"), 1.1)),
+                RustyUi.Cells((Hint("Skip step"), 1), (Note("Ctrl+Shift+F11"), 1.1)),
+                RustyUi.Cells((Hint("Stop in Ghost"), 1), (Note("Escape"), 1.1))
+            }
+        };
         var side = new StackPanel
         {
             Spacing = 12, Children =
             {
-                Heading("Desktop session"), desktopStatus, Strip(stopDesktop, skipDesktop), usePoint, desktopChoices,
-                Note("Ctrl+Shift+F10 stops anywhere. Ctrl+Shift+F11 skips a playback step. Escape stops when Ghost has focus."),
+                Heading("Desktop session"), desktopChoices, RustyUi.Inset(shortcuts),
                 Note("Wait for the visible indicator before switching apps. You open the target window and click yourself. Ghost does not type, click or capture screenshots."),
                 Note("Never follow a guide you don't trust. Window matching uses executable and class, not the document. Verify each target, especially point-only steps."),
-                Note("For practice without desktop observation, use Rehearse. Images and movie timing are never part of a .ghost file.")
+                Hint("For practice without desktop observation, use Rehearse. Images and movie timing are never part of a .ghost file.")
             }
         };
-        return Split(Pane(reviewHeader, reviewSteps, Note("Check target names and notes for private information before sharing.")), side);
+        var header = new StackPanel { Spacing = 8, Children = { reviewHeader, RustyUi.Inset(desktopStatus) } };
+        return Split(Pane(header, reviewSteps, Hint("Check target names and notes for private information before sharing.")),
+            side, desktopActions);
     }
 
     private void ShowReview()
@@ -52,14 +70,16 @@ public sealed partial class MainWindow
         reviewSteps.Items.Clear();
         if (draft == null) return;
         reviewHeader.Text = $"{draft.Title}   •   {draft.Steps.Length} steps";
-        if (draft.Steps.Length == 0)
-            reviewSteps.Items.Add(Note("Record a new walkthrough, add a target in Walkthrough or open a .ghost guide."));
+        reviewSteps.Header = draft.Steps.Length == 0
+            ? RustyUi.Empty("\uE8EF", "No targets to review", "Record clicks, add a target in Walkthrough or open a .ghost guide.")
+            : null;
         foreach (var (step, i) in draft.Steps.Select((s, i) => (s, i)))
         {
-            var point = $"X {step.At.X / 10000.0:0.##}%   Y {step.At.Y / 10000.0:0.##}%";
+            var px = $"X {step.At.X / 10000.0:0.##}%";
+            var py = $"Y {step.At.Y / 10000.0:0.##}%";
             var details = step.Control is Metadata c
-                ? $"{c.Kind}   •   ID {c.Id ?? "—"}   •   Label {c.Name ?? "—"}   •   {point}"
-                : $"Point only   •   {point}";
+                ? $"{c.Kind}   •   ID {c.Id ?? "—"}   •   Label {c.Name ?? "—"}"
+                : "Point only";
             var edit = IconButton("\uE70F", $"Edit step {i + 1}");
             edit.Click += async (_, _) => await GuardAsync(async () =>
             {
@@ -67,14 +87,25 @@ public sealed partial class MainWindow
                 await Change(new { op = "select", index = i });
                 GoTo(0);
             });
+            var number = RustyUi.Cell($"{i + 1:00}", true, true);
+            number.Width = 32;
+            number.VerticalAlignment = VerticalAlignment.Top;
+            var executable = Heading(step.App);
+            executable.TextWrapping = TextWrapping.Wrap;
             var text = new StackPanel
             {
-                Spacing = 4, Children = { Label($"{i + 1:00}   {step.App}"), Note(step.Caption), Caption(step.Class), Note(details) }
+                Spacing = 4, Children =
+                {
+                    executable, Hint(step.Class), Note(step.Caption), Hint(details),
+                    RustyUi.Cells((RustyUi.Cell(px, true), 1), (RustyUi.Cell(py, true), 1))
+                }
             };
-            reviewSteps.Items.Add(new ListViewItem
+            var row = new ListViewItem
             {
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Row(new Border(), text, edit)
-            });
+                Style = StyleFor("ResultItem"), Content = Row(number, text, edit)
+            };
+            AutomationProperties.SetName(row, $"Step {i + 1}: {step.App}, {step.Class}. {step.Caption}. {details}. {px}, {py}.");
+            reviewSteps.Items.Add(row);
         }
     }
 
@@ -127,7 +158,7 @@ public sealed partial class MainWindow
         var dialog = new ContentDialog
         {
             Title = play ? "Start guided playback?" : replace ? "Replace this target?" : "Record my clicks?",
-            XamlRoot = Root.XamlRoot, Content = new ScrollViewer { Content = scope, MaxHeight = 365 },
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Content = new ScrollViewer { Content = scope, MaxHeight = 365 },
             PrimaryButtonText = play ? "Start playback" : replace ? "Replace with next click" : "Start recording",
             CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
         };
@@ -140,6 +171,7 @@ public sealed partial class MainWindow
         desktopCommand = "poll";
         desktopStep = requestedStep = null;
         desktopChoices.Visibility = Visibility.Collapsed;
+        desktopActions.Visibility = Visibility.Visible;
         reviewSteps.IsEnabled = false;
         stopDesktop.IsEnabled = true;
         desktopStatus.Text = "Starting… Wait for the indicator.";
@@ -181,6 +213,7 @@ public sealed partial class MainWindow
         {
             desktopActive = desktopStopping = stopDesktop.IsEnabled = skipDesktop.IsEnabled = usePoint.IsEnabled = false;
             desktopChoices.Visibility = Visibility.Visible;
+            desktopActions.Visibility = Visibility.Collapsed;
             reviewSteps.IsEnabled = true;
             await GuardAsync(() => Change(new { op = "state" }));
         }

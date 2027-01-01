@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
@@ -17,13 +18,14 @@ public sealed partial class MainWindow
     {
         var slider = new Slider
         {
-            Minimum = value.Minimum, Maximum = value.Maximum, Value = value.Value, StepFrequency = 0.1
+            Minimum = value.Minimum, Maximum = value.Maximum, Value = value.Value, StepFrequency = 0.1,
+            VerticalAlignment = VerticalAlignment.Bottom
         };
         AutomationProperties.SetName(slider, $"{value.Header}");
         slider.ValueChanged += (_, e) => { if (value.IsEnabled) value.Value = Math.Round(e.NewValue, 1); };
         value.ValueChanged += (_, e) => { if (double.IsFinite(e.NewValue)) slider.Value = e.NewValue; };
         value.IsEnabledChanged += (_, _) => slider.IsEnabled = value.IsEnabled;
-        return Row(value, slider, new Border());
+        return RustyUi.Cells((value, 1), (slider, 1.45));
     }
 
     private (int Index, int Offset) Playhead()
@@ -42,8 +44,10 @@ public sealed partial class MainWindow
     private void UpdatePlayhead()
     {
         int index = Playhead().Index;
+        playTime.Text = index < 0 ? "" : $"{scrub.Value / 30:0.0} / {TotalFrames / 30.0:0.0} s";
+        missingStill.Visibility = ShowIf(index < 0 || draft == null || draft.Steps[index].Clip.Image == null);
         timeline.Text = index < 0 || draft == null ? "Open a walkthrough or add a step first." :
-            $"{scrub.Value / 30:0.0} / {TotalFrames / 30.0:0.0} s    •    Step {index + 1} of {draft.Steps.Length}    •    " +
+            $"Step {index + 1} of {draft.Steps.Length}    •    " +
             $"X {draft.Steps[index].At.X / 10000.0:0.#}%  Y {draft.Steps[index].At.Y / 10000.0:0.#}%    •    {draft.Steps[index].Clip.Image ?? "Needs an image"}";
     }
 
@@ -147,6 +151,7 @@ public sealed partial class MainWindow
         frameRevision++;
         EnableEditing(false);
         cancel.Content = importing ? "Cancel import" : "Cancel export";
+        cancel.Visibility = progress.Visibility = Visibility.Visible;
         movieStatus.Text = importing ? "Validating images…" : "Preparing export…";
         progress.Value = 0;
         try
@@ -177,6 +182,7 @@ public sealed partial class MainWindow
         finally
         {
             exporting = cancel.IsEnabled = false;
+            cancel.Visibility = progress.Visibility = Visibility.Collapsed;
             EnableEditing(true);
         }
         if (importing) await Change(new { op = "state" });
